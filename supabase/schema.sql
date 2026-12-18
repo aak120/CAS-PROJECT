@@ -9,6 +9,8 @@
 --  * Class averages are hidden until at least 3 students have results (so no one can be singled out).
 --  * forget_me() lets a device delete everything it ever sent.
 --  * Survey quotes are never shown publicly until you set approved = true in the Table Editor.
+--  * Reviews are public, but only after you approve them (on the app's #/reviews/admin page,
+--    or in the Table Editor). Links, emails and phone numbers are refused.
 
 -- ---------- Tables ----------
 create table if not exists public.money_checks (
@@ -66,6 +68,26 @@ create table if not exists public.classes (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.reviews (
+  id bigint generated always as identity primary key,
+  anon_id uuid not null unique,
+  stars smallint not null check (stars between 1 and 5),
+  body text not null check (char_length(body) between 10 and 600),
+  display_name text check (char_length(display_name) <= 24),
+  role text not null default 'student' check (role in ('student', 'parent', 'teacher', 'other')),
+  country text check (char_length(country) <= 2),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  owner_reply text check (char_length(owner_reply) <= 400),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Hashes of the owner key(s) that open the review moderation page.
+create table if not exists public.owner_keys (
+  key_hash text primary key,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists money_checks_class on public.money_checks (class_code);
 create index if not exists test_results_class on public.test_results (class_code);
 create index if not exists surveys_class on public.surveys (class_code);
@@ -75,6 +97,9 @@ alter table public.money_checks enable row level security;
 alter table public.test_results enable row level security;
 alter table public.surveys enable row level security;
 alter table public.classes enable row level security;
+alter table public.reviews enable row level security;
+alter table public.owner_keys enable row level security;
+revoke all on public.reviews, public.owner_keys from anon, authenticated;
 
 revoke all on public.money_checks, public.test_results, public.surveys, public.classes from anon, authenticated;
 grant insert on public.money_checks, public.test_results, public.surveys to anon, authenticated;
@@ -245,9 +270,159 @@ begin
   delete from money_checks where anon_id = p_anon; get diagnostics k = row_count; n := n + k;
   delete from test_results where anon_id = p_anon; get diagnostics k = row_count; n := n + k;
   delete from surveys where anon_id = p_anon; get diagnostics k = row_count; n := n + k;
+  delete from reviews where anon_id = p_anon; get diagnostics k = row_count; n := n + k;
   return n;
 end;
 $$;
 
 revoke all on function public.public_stats(), public.create_class(text), public.class_name(text), public.class_stats(text, text), public.forget_me(uuid) from public;
 grant execute on function public.public_stats(), public.create_class(text), public.class_name(text), public.class_stats(text, text), public.forget_me(uuid) to anon, authenticated;
+
+-- ---------- Reviews ----------
+-- Text that looks like a link, an email address or a phone number is refused (privacy and spam).
+create or replace function public.review_text_ok(p text)
+returns boolean
+language sql
+immutable
+as $$
+  select p is null or not (p ~* '(https?://|www\.|\m[a-z0-9-]+\.(com|net|org|in|io|co|xyz|ru|info|app)\M|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\+?[0-9][0-9 ()-]{8,}[0-9])');
+$$;
+
+-- One review per device. Sending again edits it, and an edited review waits for approval again.
+create or replace function public.submit_review(p_anon uuid, p_stars int, p_body text, p_name text, p_role text, p_country text)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare
+  v_name text := nullif(trim(coalesce(p_name, '')), '');
+  v_body text := trim(coalesce(p_body, ''));
+begin
+  if p_anon is null then raise exception 'Missing device ID'; end if;
+  if p_stars is null or p_stars < 1 or p_stars > 5 then raise exception 'Pick 1 to 5 stars'; end if;
+  if char_length(v_body) < 10 or char_length(v_body) > 600 then raise exception 'Reviews need 10 to 600 characters'; end if;
+  if char_length(coalesce(v_name, '')) > 24 then raise exception 'Names can be up to 24 characters'; end if;
+  if not review_text_ok(v_body) or not review_text_ok(v_name) then
+    raise exception 'Please remove links, email addresses and phone numbers';
+  end if;
+  insert into reviews (anon_id, stars, body, display_name, role, country)
+  values (p_anon, p_stars, v_body, v_name, coalesce(p_role, 'student'), left(p_country, 2))
+  on conflict (anon_id) do update
+    set stars = excluded.stars, body = excluded.body, display_name = excluded.display_name,
+        role = excluded.role, country = excluded.country, status = 'pending', owner_reply = null, updated_at = now();
+  return 'pending';
+end;
+$$;
+
+-- A device can see the status of its own review (its anon_id is a secret only it knows).
+create or replace function public.my_review(p_anon uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object('stars', stars, 'body', body, 'name', display_name, 'role', role, 'status', status, 'reply', owner_reply, 'date', created_at)
+  from reviews where anon_id = p_anon;
+$$;
+
+create or replace function public.delete_review(p_anon uuid)
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare k integer;
+begin
+  delete from reviews where anon_id = p_anon;
+  get diagnostics k = row_count;
+  return k;
+end;
+$$;
+
+-- Approved reviews only, newest first, with the star summary.
+create or replace function public.public_reviews(p_limit int default 20, p_offset int default 0)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'count', (select count(*) from reviews where status = 'approved'),
+    'avg', (select round(avg(stars), 1) from reviews where status = 'approved'),
+    'dist', (select jsonb_build_object('1', count(*) filter (where stars = 1), '2', count(*) filter (where stars = 2), '3', count(*) filter (where stars = 3), '4', count(*) filter (where stars = 4), '5', count(*) filter (where stars = 5)) from reviews where status = 'approved'),
+    'items', (select coalesce(jsonb_agg(r), '[]'::jsonb) from (
+      select id, stars, body, display_name as name, role, country, created_at as date, owner_reply as reply
+      from reviews where status = 'approved'
+      order by created_at desc
+      limit least(greatest(coalesce(p_limit, 20), 1), 50) offset greatest(coalesce(p_offset, 0), 0)) r)
+  );
+$$;
+
+-- ---------- Owner moderation ----------
+-- Run this ONCE in the SQL Editor:  select create_owner_key();
+-- It returns a key; paste it into the app at #/reviews/admin. The app's public key cannot call it.
+create or replace function public.create_owner_key()
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare v_key text := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+begin
+  insert into owner_keys (key_hash) values (encode(sha256(convert_to(v_key, 'UTF8')), 'hex'));
+  return v_key;
+end;
+$$;
+
+create or replace function public.is_owner(p_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$ select exists (select 1 from owner_keys where key_hash = encode(sha256(convert_to(coalesce(p_key, ''), 'UTF8')), 'hex')); $$;
+
+create or replace function public.owner_reviews(p_key text, p_status text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not is_owner(p_key) then raise exception 'Wrong owner key'; end if;
+  return jsonb_build_object(
+    'counts', (select jsonb_build_object('pending', count(*) filter (where status = 'pending'), 'approved', count(*) filter (where status = 'approved'), 'rejected', count(*) filter (where status = 'rejected')) from reviews),
+    'items', (select coalesce(jsonb_agg(r), '[]'::jsonb) from (
+      select id, stars, body, display_name as name, role, country, status, owner_reply as reply, created_at as date, updated_at as updated
+      from reviews where status = coalesce(p_status, 'pending') order by updated_at desc limit 200) r)
+  );
+end;
+$$;
+
+create or replace function public.moderate_review(p_key text, p_id bigint, p_status text, p_reply text)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+begin
+  if not is_owner(p_key) then raise exception 'Wrong owner key'; end if;
+  if p_status not in ('pending', 'approved', 'rejected') then raise exception 'Unknown status'; end if;
+  if char_length(coalesce(p_reply, '')) > 400 then raise exception 'Replies can be up to 400 characters'; end if;
+  update reviews set status = p_status, owner_reply = nullif(trim(coalesce(p_reply, '')), '') where id = p_id;
+  if not found then raise exception 'Review not found'; end if;
+  return p_status;
+end;
+$$;
+
+revoke all on function public.review_text_ok(text), public.create_owner_key(), public.is_owner(text) from public, anon, authenticated;
+revoke all on function public.submit_review(uuid, int, text, text, text, text), public.my_review(uuid), public.delete_review(uuid), public.public_reviews(int, int), public.owner_reviews(text, text), public.moderate_review(text, bigint, text, text) from public;
+grant execute on function public.submit_review(uuid, int, text, text, text, text), public.my_review(uuid), public.delete_review(uuid), public.public_reviews(int, int), public.owner_reviews(text, text), public.moderate_review(text, bigint, text, text) to anon, authenticated;

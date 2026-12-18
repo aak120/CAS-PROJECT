@@ -195,6 +195,7 @@ window.MQ = window.MQ || {};
     else if (why === 'Personality') name = 'personality_quiz';
     else if (why === 'Money Check') name = 'money_check';
     else if (why === 'Survey') name = 'survey_complete';
+    else if (why === 'Review') name = 'review_submitted';
     else if (why === 'Unit test' || why === 'Quiz') { name = 'test_complete'; params.test_kind = why; }
     else if (/Life Sim|Portfolio Sim|Market year/.test(why)) { name = 'simulation_complete'; params.simulation = why; }
     else if ((MQ.GAMES || []).some(g => g.title === why)) { name = 'game_complete'; params.game = why; }

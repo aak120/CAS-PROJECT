@@ -202,7 +202,7 @@ window.MQ = window.MQ || {};
       ST.addXP(20, 'Survey');
       MQ.app.renderHeader();
       MQ.ui.confetti();
-      main.innerHTML = '<div class="result pop"><div class="big-emoji bounce">🙏</div><h1>Thank you!</h1><p class="sub">Your feedback shapes what gets built next.</p><a class="btn primary block lg" href="#/home">Home</a><a class="btn ghost block" href="#/about">See FiQuo\'s story & impact</a></div>';
+      main.innerHTML = '<div class="result pop"><div class="big-emoji bounce">🙏</div><h1>Thank you!</h1><p class="sub">Your feedback shapes what gets built next.</p><a class="btn primary block lg" href="#/reviews">⭐ Leave a public review</a><a class="btn ghost block" href="#/home">Home</a></div>';
     };
   });
 
@@ -335,10 +335,12 @@ window.MQ = window.MQ || {};
       step('Feedback', '"We need real tests"', 'Added Khan Academy-style quizzes and unit tests with 7 question types, including auto-marked short answers, plus 3 advanced courses.') +
       step('Now', 'Measuring impact', 'Added the Money Check, a feedback survey and anonymous class dashboards for teachers.') +
       '</ol></section>' +
+      '<section class="card story"><h2>⭐ What people say</h2><div id="rv-teaser"><p class="muted">Loading reviews…</p></div></section>' +
       '<section class="card story"><h2>🔒 Privacy first</h2><p>No sign-up, no ads, no real money. Progress stays on your device. Research data is <b>opt-in and anonymous</b>: scores and survey answers with a random ID, never names. Anyone can delete what they shared from Profile.</p></section>' +
       '<section class="card story teach"><h2>🏫 For teachers</h2><p>Use FiQuo in class for free. Create a class code, students join from their phones, and you see anonymous class averages: Money Check improvement, unit test scores and survey results.</p><a class="btn primary" href="#/teacher">Open the teacher dashboard</a>' +
       (C.contactEmail ? '<p class="small">Questions? <a href="mailto:' + esc(C.contactEmail) + '">' + esc(C.contactEmail) + '</a></p>' : '') + '</section>' +
       '<p class="hint center">FiQuo is an educational game. All money, stocks and events are simulated. Not financial advice.</p>';
+    if (MQ.reviews) MQ.reviews.teaser($('#rv-teaser'));
     if (MQ.cloud.enabled()) MQ.cloud.rpc('public_stats').then(s => { const el = $('#impact'); if (el) el.innerHTML = s && s.learners ? statsHtml(s, false) : '<p class="muted">No shared results yet. Be one of the first: take the Money Check!</p>'; })
       .catch(() => { const el = $('#impact'); if (el) el.innerHTML = '<p class="muted">Could not load live numbers right now.</p>'; });
   });

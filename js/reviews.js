@@ -1,0 +1,209 @@
+// Public reviews: anyone (players, parents, teachers) can leave a star rating and a short review.
+// Reviews only appear after the owner approves them on #/reviews/admin, and text with links,
+// emails or phone numbers is refused, so nobody's personal details end up on the page.
+window.MQ = window.MQ || {};
+
+(function (MQ) {
+  const { $, $$, esc, toast, sound } = MQ.ui;
+  const ST = MQ.state;
+  const ROLES = [['student', '🎒 Student'], ['parent', '👪 Parent'], ['teacher', '🏫 Teacher'], ['other', '🙂 Other']];
+  const ROLE_NAME = { student: 'Student', parent: 'Parent', teacher: 'Teacher', other: 'FiQuo user' };
+  // Same rule as review_text_ok() in supabase/schema.sql, so people find out before sending.
+  const BLOCKED = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|in|io|co|xyz|ru|info|app)\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\+?[0-9][0-9 ()-]{8,}[0-9])/i;
+  const PAGE = 10;
+  const STATUS = {
+    pending: ['⏳', 'Waiting for approval', 'Reviews are checked before they go public, usually within a few days.'],
+    approved: ['✅', 'Published', 'Thanks! Your review is live for everyone to see.'],
+    rejected: ['🚫', 'Not published', 'It may have included personal details or broken the review rules. You can edit it and send it again.'],
+    queued: ['📮', 'Saved', 'Reviews are opening soon. Yours will be sent automatically.']
+  };
+
+  function R() { return MQ.cloud.research(); }
+  function stars(n) { return '<span class="rv-stars" aria-label="' + n + ' out of 5 stars">' + '★'.repeat(n) + '<i>' + '☆'.repeat(5 - n) + '</i></span>'; }
+  function when(d) { try { return new Date(d).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); } catch (e) { return ''; } }
+  function who(rv) {
+    const c = rv.country && MQ.COUNTRIES[rv.country];
+    return esc(rv.name || 'A FiQuo ' + (ROLE_NAME[rv.role] || 'user').toLowerCase()) + ' · ' + (ROLE_NAME[rv.role] || 'FiQuo user') + (c ? ' · ' + c.flag : '');
+  }
+  function card(rv) {
+    return '<article class="card review"><div class="rv-head">' + stars(rv.stars) + '<span class="muted small">' + when(rv.date) + '</span></div>' +
+      '<p class="rv-body">' + esc(rv.body) + '</p><div class="rv-who">' + who(rv) + '</div>' +
+      (rv.reply ? '<div class="rv-reply"><b>💸 Reply from FiQuo</b><p>' + esc(rv.reply) + '</p></div>' : '') + '</article>';
+  }
+  function summary(d) {
+    if (!d || !d.count) return '<div class="card rv-summary empty"><div class="rv-big">☆☆☆☆☆</div><p>No reviews yet. Be the first to share what you think!</p></div>';
+    return '<div class="card rv-summary"><div class="rv-avg"><b>' + d.avg + '</b>' + stars(Math.round(d.avg)) + '<span class="muted small">' + d.count + ' review' + (d.count === 1 ? '' : 's') + '</span></div>' +
+      '<div class="rv-dist">' + [5, 4, 3, 2, 1].map(s => { const n = d.dist[s] || 0; return '<div class="rv-dist-row"><span>' + s + '★</span><div class="bar"><i style="width:' + (n / d.count * 100) + '%"></i></div><span class="muted small">' + n + '</span></div>'; }).join('') + '</div></div>';
+  }
+
+  // A short strip of the latest reviews for the story page.
+  async function teaser(el) {
+    if (!el) return;
+    if (!MQ.cloud.enabled()) { el.innerHTML = '<p>Read what players, parents and teachers think, or write your own review.</p><a class="btn primary" href="#/reviews">⭐ Reviews</a>'; return; }
+    try {
+      const d = await MQ.cloud.rpc('public_reviews', { p_limit: 3, p_offset: 0 });
+      el.innerHTML = (d.count ? '<p><b>' + d.avg + ' ★</b> from ' + d.count + ' review' + (d.count === 1 ? '' : 's') + '</p>' + d.items.map(card).join('') : '<p>No reviews yet. Be the first!</p>') +
+        '<a class="btn primary" href="#/reviews">' + (d.count ? 'Read all reviews' : 'Write a review') + '</a>';
+    } catch (e) { el.innerHTML = '<a class="btn primary" href="#/reviews">⭐ Reviews</a>'; }
+  }
+
+  function homeCard() {
+    const r = R();
+    if (r.myReview || r.reviewPrompted || ST.countDone(ST.get()) < 5) return '';
+    return '<a class="card nudge" href="#/reviews" style="--c:#eab308"><span class="emoji-tile">⭐</span><div><div class="kicker">1 minute · +10 XP</div><h3>Enjoying FiQuo? Leave a review</h3><p class="muted small">Help other teens, parents and teachers find it.</p></div><span class="go">›</span></a>';
+  }
+
+  // ---------- Reviews page ----------
+  MQ.app.route('reviews', (main, args) => {
+    if (args[0] === 'admin') return admin(main);
+    const r = R();
+    if (!r.reviewPrompted) { r.reviewPrompted = true; ST.save(); }
+    main.style.setProperty('--c', '#eab308');
+    main.innerHTML = '<h1>⭐ Reviews</h1><p class="sub">What players, parents and teachers say about FiQuo.</p>' +
+      '<div id="rv-summary"><div class="card"><p class="muted">' + (MQ.cloud.enabled() ? 'Loading reviews…' : 'Reviews are opening soon.') + '</p></div></div>' +
+      '<div id="rv-mine"></div><div id="rv-list"></div><div id="rv-more"></div>';
+    renderMine(main);
+    if (!MQ.cloud.enabled()) { $('#rv-summary').innerHTML = summary(null); return; }
+    let offset = 0;
+    const load = async () => {
+      try {
+        const d = await MQ.cloud.rpc('public_reviews', { p_limit: PAGE, p_offset: offset });
+        if (!offset) $('#rv-summary').innerHTML = summary(d);
+        $('#rv-list').insertAdjacentHTML('beforeend', d.items.map(card).join(''));
+        offset += d.items.length;
+        $('#rv-more').innerHTML = offset < d.count ? '<button class="btn ghost block" id="rv-load">Show more reviews</button>' : '';
+        if ($('#rv-load')) $('#rv-load').onclick = load;
+      } catch (e) { if (!offset) $('#rv-summary').innerHTML = '<div class="card"><p class="muted">Could not load reviews right now.</p></div>'; }
+    };
+    load();
+    // Refresh the status of this device's own review (approved, rejected, owner reply).
+    // A review that was waiting in the queue has been sent once it is no longer there.
+    if (r.myReview && !r.queue.some(x => x.rpc === 'submit_review')) {
+      MQ.cloud.rpc('my_review', { p_anon: r.anonId }).then(mine => {
+        if (mine) Object.assign(r.myReview, { status: mine.status, reply: mine.reply });
+        else delete r.myReview; // removed on the server
+        ST.save();
+        if ($('#rv-mine')) renderMine(main);
+      }).catch(() => {});
+    }
+  });
+
+  function renderMine(main, editing) {
+    const r = R(), el = $('#rv-mine', main), mine = r.myReview;
+    if (mine && !editing) {
+      const st = STATUS[mine.status] || STATUS.pending;
+      el.innerHTML = '<div class="card rv-mine"><div class="kicker">Your review</div><div class="rv-head">' + stars(mine.stars) + '<span class="rv-status ' + mine.status + '">' + st[0] + ' ' + st[1] + '</span></div>' +
+        '<p class="rv-body">' + esc(mine.body) + '</p><p class="hint">' + st[2] + '</p>' +
+        (mine.reply ? '<div class="rv-reply"><b>💸 Reply from FiQuo</b><p>' + esc(mine.reply) + '</p></div>' : '') +
+        '<div class="row gap"><button class="btn ghost sm" id="rv-edit">✏️ Edit</button><button class="btn ghost sm" id="rv-del">🗑️ Delete</button></div></div>';
+      $('#rv-edit', main).onclick = () => renderMine(main, true);
+      $('#rv-del', main).onclick = () => del(main);
+      return;
+    }
+    const v = mine || {};
+    let starsPick = v.stars || 0, role = v.role || (ST.get().profile ? 'student' : 'parent');
+    el.innerHTML = '<div class="card rv-form"><h2>' + (mine ? 'Edit your review' : 'Write a review') + '</h2>' +
+      '<div class="label">Your rating</div><div class="rv-pick" role="radiogroup" aria-label="Rating">' + [1, 2, 3, 4, 5].map(n => '<button class="rv-star" data-s="' + n + '" role="radio" aria-label="' + n + ' star' + (n > 1 ? 's' : '') + '">★</button>').join('') + '<span class="muted small" id="rv-pick-label"></span></div>' +
+      '<div class="label">I am a...</div><div class="chips" id="rv-role">' + ROLES.map(x => '<button class="chip ' + (x[0] === role ? 'on' : '') + '" data-r="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+      '<label class="label" for="rv-name">Name to show (optional)</label><input class="input" id="rv-name" maxlength="24" placeholder="First name or nickname only" value="' + esc(v.name || '') + '">' +
+      '<label class="label" for="rv-body">Your review</label><textarea class="input" id="rv-body" rows="4" maxlength="600" placeholder="What did you like? What could be better?">' + esc(v.body || '') + '</textarea>' +
+      '<p class="hint" id="rv-count"></p>' +
+      '<p class="hint">Reviews are public once approved. Please don\'t include your full name, school, phone number, email or links. ' + (ST.get().profile ? 'Under 13? Ask a parent before posting.' : '') + '</p>' +
+      '<div class="row gap">' + (mine ? '<button class="btn ghost" id="rv-cancel">Cancel</button>' : '') + '<button class="btn primary" id="rv-send">' + (mine ? 'Save changes' : 'Post review') + '</button></div></div>';
+    const labels = ['', 'Poor', 'Could be better', 'Good', 'Great', 'Amazing!'];
+    const paint = () => { $$('.rv-star', el).forEach(b => { const on = +b.dataset.s <= starsPick; b.classList.toggle('on', on); b.setAttribute('aria-checked', +b.dataset.s === starsPick); }); $('#rv-pick-label', el).textContent = labels[starsPick]; };
+    const count = () => { const n = $('#rv-body', el).value.trim().length; $('#rv-count', el).textContent = n + ' / 600 characters' + (n < 10 ? ' (at least 10)' : ''); };
+    paint(); count();
+    $$('.rv-star', el).forEach(b => b.onclick = () => { starsPick = +b.dataset.s; sound('tap'); paint(); });
+    $$('#rv-role .chip', el).forEach(b => b.onclick = () => { role = b.dataset.r; $$('#rv-role .chip', el).forEach(x => x.classList.toggle('on', x === b)); });
+    $('#rv-body', el).oninput = count;
+    if ($('#rv-cancel', el)) $('#rv-cancel', el).onclick = () => renderMine(main);
+    $('#rv-send', el).onclick = () => send(main, { stars: starsPick, role, name: $('#rv-name', el).value.trim(), body: $('#rv-body', el).value.trim() });
+  }
+
+  async function send(main, v) {
+    if (!v.stars) { toast('Tap the stars to pick a rating ⭐', 'bad'); return; }
+    if (v.body.length < 10) { toast('Write at least 10 characters', 'bad'); return; }
+    if (BLOCKED.test(v.body) || BLOCKED.test(v.name)) { toast('Please remove links, email addresses and phone numbers', 'bad'); return; }
+    const r = R(), S = ST.get();
+    const params = { p_anon: r.anonId, p_stars: v.stars, p_body: v.body, p_name: v.name, p_role: v.role, p_country: (S.settings.country || 'GL').slice(0, 2) };
+    const btn = $('#rv-send', main);
+    btn.disabled = true;
+    let status = 'queued';
+    if (MQ.cloud.enabled()) {
+      try { status = await MQ.cloud.rpc('submit_review', params); }
+      catch (e) {
+        if (e.permanent) { toast(e.message, 'bad'); btn.disabled = false; return; }
+        MQ.cloud.queueRpc('submit_review', params); // offline: send later
+      }
+    } else MQ.cloud.queueRpc('submit_review', params);
+    r.myReview = Object.assign({ date: new Date().toISOString(), status, reply: null }, v);
+    ST.save();
+    sound('level');
+    toast(status === 'queued' ? '📮 Review saved. It will be sent automatically.' : '⭐ Thanks! Your review will appear once it\'s approved.', 'good');
+    if (!r.reviewXp && S.profile) { r.reviewXp = true; ST.save(); ST.addXP(10, 'Review'); MQ.app.renderHeader(); }
+    renderMine(main);
+  }
+
+  function del(main) {
+    MQ.ui.modal('<h2>Delete your review?</h2><p>It will be removed from FiQuo for good.</p><div class="row gap"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="yes">Delete</button></div>');
+    $('#yes').onclick = async () => {
+      const r = R();
+      if (MQ.cloud.enabled() && r.myReview.status !== 'queued') {
+        try { await MQ.cloud.rpc('delete_review', { p_anon: r.anonId }); }
+        catch (e) { toast('Could not reach the server. Try again when online.', 'bad'); return; }
+      }
+      r.queue = r.queue.filter(x => x.rpc !== 'submit_review');
+      delete r.myReview;
+      ST.save();
+      MQ.ui.closeModal();
+      toast('Review deleted');
+      renderMine(main);
+    };
+  }
+
+  // ---------- Owner moderation (#/reviews/admin) ----------
+  function admin(main) {
+    const S = ST.get();
+    S.owner = S.owner || {};
+    main.style.setProperty('--c', '#eab308');
+    if (!MQ.cloud.enabled()) { main.innerHTML = '<h1>Review moderation</h1><div class="card"><p>Connect the Supabase backend first (see docs/BACKEND.md).</p></div>'; return; }
+    if (!S.owner.key) {
+      main.innerHTML = '<h1>Review moderation</h1><div class="card"><p>Enter the owner key you created with <span class="mono">select create_owner_key();</span> in Supabase. It stays on this device only.</p>' +
+        '<div class="code-row"><input class="input mono" id="ok-key" placeholder="Owner key" autocomplete="off"><button class="btn primary" id="ok-go">Open</button></div></div>';
+      $('#ok-go').onclick = async () => {
+        const key = $('#ok-key').value.trim();
+        try { await MQ.cloud.rpc('owner_reviews', { p_key: key, p_status: 'pending' }); S.owner.key = key; ST.save(); admin(main); }
+        catch (e) { toast(e.message, 'bad'); }
+      };
+      return;
+    }
+    let tab = 'pending';
+    const draw = async () => {
+      main.innerHTML = '<h1>Review moderation</h1><p class="sub">Approve reviews that are honest and safe to publish. Reject anything with personal details, rude language or spam.</p><div class="chips" id="ok-tabs"></div><div id="ok-list"><p class="muted">Loading…</p></div>' +
+        '<button class="btn ghost block sm" id="ok-out">Forget the owner key on this device</button>';
+      $('#ok-out').onclick = () => { delete S.owner.key; ST.save(); admin(main); };
+      let d;
+      try { d = await MQ.cloud.rpc('owner_reviews', { p_key: S.owner.key, p_status: tab }); }
+      catch (e) { $('#ok-list').innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; return; }
+      $('#ok-tabs').innerHTML = [['pending', '⏳ Waiting'], ['approved', '✅ Published'], ['rejected', '🚫 Rejected']].map(t => '<button class="chip ' + (t[0] === tab ? 'on' : '') + '" data-t="' + t[0] + '">' + t[1] + ' (' + d.counts[t[0]] + ')</button>').join('');
+      $$('#ok-tabs .chip').forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
+      $('#ok-list').innerHTML = d.items.length ? d.items.map(rv => '<article class="card review" data-id="' + rv.id + '"><div class="rv-head">' + stars(rv.stars) + '<span class="muted small">' + when(rv.updated) + '</span></div>' +
+        '<p class="rv-body">' + esc(rv.body) + '</p><div class="rv-who">' + who(rv) + '</div>' +
+        '<textarea class="input" rows="2" maxlength="400" placeholder="Optional public reply from FiQuo">' + esc(rv.reply || '') + '</textarea>' +
+        '<div class="row gap">' + (rv.status !== 'approved' ? '<button class="btn primary sm" data-s="approved">✅ Approve</button>' : '') + (rv.status !== 'rejected' ? '<button class="btn danger sm" data-s="rejected">🚫 Reject</button>' : '') + '<button class="btn ghost sm" data-s="' + rv.status + '">💬 Save reply</button></div></article>').join('')
+        : '<div class="card"><p class="muted">Nothing here.</p></div>';
+      $$('#ok-list [data-s]').forEach(b => b.onclick = async () => {
+        const art = b.closest('[data-id]');
+        try {
+          await MQ.cloud.rpc('moderate_review', { p_key: S.owner.key, p_id: +art.dataset.id, p_status: b.dataset.s, p_reply: $('textarea', art).value });
+          toast(b.dataset.s === 'approved' ? 'Published' : b.dataset.s === 'rejected' ? 'Rejected' : 'Reply saved', 'good');
+          draw();
+        } catch (e) { toast(e.message, 'bad'); }
+      });
+    };
+    draw();
+  }
+
+  MQ.reviews = { homeCard, teaser };
+})(window.MQ);

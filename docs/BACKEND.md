@@ -19,6 +19,11 @@ enough for thousands of learners. Calls from the app to Supabase do **not** use 
    - the **publishable key** (`sb_publishable_...`), or the legacy **anon public** key (`eyJ...`).
    Never copy the `service_role` or **secret** key: that one must never go in the app.
 4. Put both into [`js/config.js`](../js/config.js) (or send them to Claude) and deploy once.
+5. To moderate reviews, run this once in the **SQL Editor**: `select create_owner_key();`
+   Copy the long key it returns and keep it private (a password manager is ideal). Open
+   <https://fiquo.netlify.app/#/reviews/admin>, paste it, and the moderation page opens on that
+   device. Anyone you trust (e.g. a parent) can use the same key on their own phone. Run the command
+   again to make an extra key; delete rows from the `owner_keys` table to revoke keys.
 
 The publishable/anon key is designed to be public. The database rules in `schema.sql` only let it
 **insert** rows and read **totals**: nobody can download individual rows with it.
@@ -29,6 +34,7 @@ The publishable/anon key is designed to be public. The database rules in `schema
 | --- | --- |
 | See raw data | Supabase → **Table Editor** → `money_checks`, `test_results`, `surveys` |
 | Download for analysis | Table Editor → table → **Export → CSV** (open in Google Sheets or Excel) |
+| Approve, reject or reply to reviews | <https://fiquo.netlify.app/#/reviews/admin> (needs the owner key) |
 | Approve a quote for the story page | `surveys` table → set `approved` to `true` on rows where `quote_ok` is true. Check the quote has no names or personal details first. |
 | Remove spam or test data | Table Editor → select rows → Delete |
 | Live public numbers | <https://fiquo.netlify.app/#/about> |
@@ -45,9 +51,20 @@ device and sends them later.
 | `test_results` | random device ID, unit, quiz/test, score %, number of questions, difficulty, country, class code | answers to individual questions |
 | `surveys` | random device ID, two 1–5 ratings, 0–10 recommend score, favourite feature, optional comment and whether it may be quoted | name |
 | `classes` | class code, class name, a **hash** of the teacher key | teacher name or email |
+| `reviews` | random device ID, stars, review text, optional display name (24 characters), role (student/parent/teacher/other), country, status, your reply | links, emails or phone numbers (refused) |
+| `owner_keys` | a **hash** of each owner key | the key itself |
 
 Sharing is **opt-in** (unticked by default), with a note asking under-18s to check with a parent or
 guardian. Anyone can delete everything their device sent from **Profile → Research & class**.
+
+## Reviews
+
+- Anyone can write one review per device, with or without a FiQuo profile (so parents and teachers can too).
+- Reviews stay hidden until you approve them. Editing a review sends it back for approval.
+- Text that looks like a link, email address or phone number is refused, both in the app and in the database.
+- Writers can see whether their review is waiting, published or not published, and can edit or delete it.
+- Approve honest reviews, including critical ones: a mix of 4s and 5s with real feedback looks more
+  trustworthy than only 5s. Reply to critical ones to show you listen.
 
 ## How the impact numbers are calculated
 

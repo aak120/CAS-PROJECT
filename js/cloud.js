@@ -40,7 +40,11 @@ window.MQ = window.MQ || {};
     const text = await res.text();
     let body = null;
     try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
-    if (!res.ok) throw new Error((body && body.message) || ('HTTP ' + res.status));
+    if (!res.ok) {
+      const err = new Error((body && body.message) || ('HTTP ' + res.status));
+      err.permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
+      throw err;
+    }
     return body;
   }
   async function insert(table, row) {
@@ -76,20 +80,29 @@ window.MQ = window.MQ || {};
     try {
       while (r.queue.length) {
         const item = r.queue[0];
-        try { await insert(item.table, item.row); }
+        try { if (item.rpc) await rpc(item.rpc, item.params); else await insert(item.table, item.row); }
         catch (e) { if (!e.permanent) break; } // keep it for later unless the server rejected it for good
         r.queue.shift();
         ST.save();
       }
     } finally { flushing = false; }
   }
+  // Public actions the player chose to take (like posting a review) are queued whatever the research
+  // setting is, and sent as soon as the server is reachable.
+  function queueRpc(fn, params) {
+    const r = R();
+    r.queue = r.queue.filter(x => x.rpc !== fn); // only the latest version of e.g. a review
+    r.queue.push({ rpc: fn, params });
+    ST.save();
+    flush();
+  }
   // Turning sharing off drops anything not yet sent; "forget me" also deletes what was sent.
-  function setConsent(on) { const r = R(); r.consent = !!on; if (!on) r.queue = []; ST.save(); if (on) flush(); }
+  function setConsent(on) { const r = R(); r.consent = !!on; if (!on) r.queue = r.queue.filter(x => x.rpc); ST.save(); if (on) flush(); }
   async function forgetMe() {
     const r = R();
     let n = 0;
     if (enabled()) n = await rpc('forget_me', { p_anon: r.anonId });
-    r.anonId = uuid(); r.queue = []; r.consent = false;
+    r.anonId = uuid(); r.queue = []; r.consent = false; delete r.myReview;
     ST.save();
     return n;
   }
@@ -97,5 +110,5 @@ window.MQ = window.MQ || {};
   window.addEventListener('online', () => flush());
   document.addEventListener('DOMContentLoaded', () => setTimeout(flush, 1500));
 
-  MQ.cloud = { enabled, rpc, send, flush, research: R, setConsent, forgetMe };
+  MQ.cloud = { enabled, rpc, send, queueRpc, flush, research: R, setConsent, forgetMe };
 })(window.MQ);

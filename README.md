@@ -66,6 +66,7 @@ Three extra units on Standard and Advanced: **Investing Deep Dive** (index vs ac
 - **Feedback survey:** two agree/disagree questions, a 0–10 "would you recommend", a favourite feature and an optional comment.
 - **Teacher dashboard** (`#/teacher`): free class codes and join links; anonymous class averages only, hidden until 3+ students have results.
 - **Our story** page (`#/about`): why FiQuo exists, how it was built from feedback, how impact is measured, and live impact numbers.
+- **⭐ Reviews** (`#/reviews`): star ratings and short reviews from players, parents and teachers, shown with an average and star breakdown. Every review is approved first on `#/reviews/admin`, links/emails/phone numbers are refused, and writers can edit or delete theirs.
 - **Research backend:** a free Supabase project with opt-in, anonymous data (no names or emails) and a "delete my data" button. Setup: [docs/BACKEND.md](docs/BACKEND.md).
 
 ### 🗺️ Weekly quests & 🫙 real savings jar
@@ -131,6 +132,7 @@ js/content.js         ✏️ Lessons, quizzes, game data and tips. Edit this to 
 js/content-advanced.js Advanced courses and the Beginner/Advanced lesson extras
 js/assess.js          Quizzes and unit tests: question banks, 7 question types, marking
 js/impact.js          Money Check, survey, class codes, teacher dashboard, Our story page
+js/reviews.js         Public reviews and the owner's moderation page
 js/cloud.js           Research backend client (Supabase REST, offline queue)
 js/config.js          ✏️ Supabase URL and key, founder name, contact email
 supabase/schema.sql   Database tables, privacy rules and statistics functions

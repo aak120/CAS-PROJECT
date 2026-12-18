@@ -683,3 +683,32 @@ a.link { color: var(--accent2); font-weight: 800; }
 .class-stats:not(:empty) { margin-top: 10px; }
 .code-row { flex-wrap: wrap; }
 @media (min-width: 960px) { .screen-about, .screen-teacher, .screen-check, .screen-survey { max-width: 860px; width: 100%; justify-self: center; } }
+
+/* ---------- Reviews ---------- */
+.rv-stars { color: var(--gold); letter-spacing: 1px; font-size: 16px; white-space: nowrap; }
+.rv-stars i { font-style: normal; color: var(--line); }
+.rv-summary { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+.rv-summary.empty { display: block; text-align: center; }
+.rv-big { font-size: 30px; color: var(--line); letter-spacing: 4px; }
+.rv-avg { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 96px; }
+.rv-avg b { font-size: 42px; line-height: 1; }
+.rv-dist-row { display: grid; grid-template-columns: 28px 1fr 28px; gap: 8px; align-items: center; font-weight: 800; font-size: 13px; }
+.rv-dist-row .bar { margin: 3px 0; height: 8px; }
+.rv-dist-row .bar i { background: var(--gold); }
+.review .rv-head, .rv-mine .rv-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rv-body { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-who { font-size: 13px; font-weight: 800; color: var(--muted); }
+.rv-reply { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--card2); font-size: 14px; }
+.rv-reply p { margin: 4px 0 0; }
+.review textarea { margin: 10px 0 8px; }
+.rv-status { font-size: 12px; font-weight: 900; padding: 4px 10px; border-radius: 99px; background: var(--card2); }
+.rv-status.approved { background: var(--good-bg); color: var(--good); }
+.rv-status.rejected { background: var(--bad-bg); color: var(--bad); }
+.rv-pick { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.rv-star { font: inherit; font-size: 34px; line-height: 1; background: none; border: 0; padding: 2px; cursor: pointer; color: var(--line); transition: transform .1s; }
+.rv-star.on { color: var(--gold); }
+.rv-star:active { transform: scale(1.2); }
+.rv-form h2 { margin-top: 0; }
+#rv-teaser .review { box-shadow: none; }
+@media (max-width: 420px) { .rv-summary { grid-template-columns: 1fr; } }
+@media (min-width: 960px) { .screen-reviews { max-width: 860px; width: 100%; justify-self: center; } }

@@ -13,7 +13,7 @@ window.MQ = window.MQ || {};
 
   // ---------- Router ----------
   const routes = {};
-  const PUBLIC = ['about', 'teacher'];
+  const PUBLIC = ['about', 'teacher', 'reviews'];
   function route(name, fn) { routes[name] = fn; }
   function go(hash) { if (location.hash === hash) render(); else location.hash = hash; }
   function render() {
@@ -74,7 +74,7 @@ window.MQ = window.MQ || {};
       '</div>';
   }
   function renderTabs(active) {
-    const map = { lesson: 'learn', test: 'learn', practice: 'learn', game: 'play', sim: 'sim', personality: 'home', how: 'home', check: 'home', survey: 'home', about: 'home', teacher: 'home', join: 'home' };
+    const map = { lesson: 'learn', test: 'learn', practice: 'learn', game: 'play', sim: 'sim', personality: 'home', how: 'home', check: 'home', survey: 'home', about: 'home', teacher: 'home', join: 'home', reviews: 'home' };
     active = map[active] || active;
     const tabs = [['home', '🏠', 'Home'], ['learn', '📚', 'Learn'], ['play', '🎮', 'Play'], ['sim', '📈', 'Simulate'], ['ranks', '🏆', 'Ranks']];
     $('#tabs').innerHTML = tabs.map(t => '<a href="#/' + t[0] + '" class="tab ' + (active === t[0] ? 'active' : '') + '"><span class="ti">' + t[1] + '</span><span class="tl">' + t[2] + '</span></a>').join('');
@@ -162,7 +162,7 @@ window.MQ = window.MQ || {};
   });
 
   function homeNudges() {
-    let out = MQ.impact ? MQ.impact.homeCard() : '';
+    let out = (MQ.impact ? MQ.impact.homeCard() : '') || (MQ.reviews ? MQ.reviews.homeCard() : '');
     if (!S.personality) out += '<a class="card nudge" href="#/personality" style="--c:#8b5cf6"><span class="emoji-tile">🧩</span><div><div class="kicker">2-minute quiz</div><h3>Discover your money personality</h3><p class="muted small">Simulations adapt to how you handle money.</p></div><span class="go">›</span></a>';
     const w = MQ.adaptive.weakest();
     if (w) out += '<a class="card nudge" href="#/practice/' + w.cat.id + '" style="--c:#ef4444"><span class="emoji-tile">' + w.cat.e + '</span><div><div class="kicker">Personal coach · ' + Math.round(w.score * 100) + '%</div><h3>You seem to be struggling with ' + esc(w.cat.concept) + '.</h3><p class="muted small">Want a 3-minute challenge? Easier questions first, with explanations.</p></div><span class="go">›</span></a>';
@@ -500,6 +500,7 @@ window.MQ = window.MQ || {};
       '<button class="btn danger ghost block" id="reset">Reset all progress</button></div>' +
       MQ.impact.profileHtml() +
       '<a class="card nudge" href="#/about" style="--c:#0ea5e9"><span class="emoji-tile">💸</span><div><h3>The FiQuo story & impact</h3><p class="muted small">Why FiQuo exists, how it is measured, and how teachers can use it.</p></div><span class="go">›</span></a>' +
+      '<a class="card nudge" href="#/reviews" style="--c:#eab308"><span class="emoji-tile">⭐</span><div><h3>Reviews</h3><p class="muted small">Read what others think, or leave your own review.</p></div><span class="go">›</span></a>' +
       '<p class="hint center">FiQuo uses Google Analytics to count anonymous visits and which features are used. Your name and progress stay on this device. Research sharing (above) is optional and never includes your name.</p>' +
       '<p class="hint center">FiQuo is an educational game. All money, stocks and events are simulated. Not financial advice.</p>';
 
