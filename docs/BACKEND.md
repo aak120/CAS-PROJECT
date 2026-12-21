@@ -34,7 +34,7 @@ The publishable/anon key is designed to be public. The database rules in `schema
 | --- | --- |
 | See raw data | Supabase → **Table Editor** → `money_checks`, `test_results`, `surveys` |
 | Download for analysis | Table Editor → table → **Export → CSV** (open in Google Sheets or Excel) |
-| Hide, show again or reply to reviews | <https://fiquo.netlify.app/#/reviews/admin> (needs the owner key) |
+| Hide, show again or reply to reviews; add endorsements | <https://fiquo.netlify.app/#/reviews/admin> (needs the owner key) |
 | Approve a quote for the story page | `surveys` table → set `approved` to `true` on rows where `quote_ok` is true. Check the quote has no names or personal details first. |
 | Remove spam or test data | Table Editor → select rows → Delete |
 | Live public numbers | <https://fiquo.netlify.app/#/about> |
@@ -67,6 +67,26 @@ guardian. Anyone can delete everything their device sent from **Profile → Rese
 - If something slips through, hide it on `#/reviews/admin`. A hidden review stays hidden even if its
   writer edits it; you can show it again at any time.
 - Writers can see whether their review is live or hidden, and can edit or delete it.
+- **✔ Verified learner** badge: shown on a review when the same device also sent a Money Check or a
+  unit test result (with "Share my anonymous results" ticked). The database works this out itself
+  (`is_learner` in `schema.sql`), so a reviewer can't just tick a box to get it. It makes faking harder,
+  not impossible: describe it as "reviewer also used FiQuo's tests", not as identity proof.
+
+## Endorsements (for named, senior reviewers)
+
+Open reviews are anonymous, so colleges will treat them as light social proof at most. For teachers,
+professionals and other senior people, use **Endorsements** instead:
+
+1. Ask them to send their words to you **in writing** (email, signed letter or message), saying you
+   may show their name, title and organisation on FiQuo. Keep that message: it is your proof.
+2. Open `#/reviews/admin` → **🏅 Endorsements** and add their full name, title, organisation, their
+   exact words, an optional public link (LinkedIn, school or company page, must start with `https://`)
+   and a private note of how they gave permission. The note is never shown publicly.
+3. Endorsements appear at the top of the reviews page and on the story page (`#/about`) with a
+   "✔ Verified endorsement" mark. Only the owner key can add, edit or remove them.
+
+For college applications, the strongest evidence is a named endorser who agrees to be contacted, ideally
+with your CAS coordinator or counsellor having seen their letter, plus the Money Check impact numbers.
 - Keep honest critical reviews up: a mix of 4s and 5s with real feedback looks more trustworthy than
   only 5s. Reply to critical ones to show you listen.
 

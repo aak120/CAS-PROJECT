@@ -27,15 +27,34 @@ window.MQ = window.MQ || {};
     const c = rv.country && MQ.COUNTRIES[rv.country];
     return esc(rv.name || 'A FiQuo ' + (ROLE_NAME[rv.role] || 'user').toLowerCase()) + ' · ' + (ROLE_NAME[rv.role] || 'FiQuo user') + (c ? ' · ' + c.flag : '');
   }
+  const VERIFIED = '<span class="rv-verified" title="This reviewer also took a Money Check or a unit test on FiQuo, so they really used it.">✔ Verified learner</span>';
   function card(rv) {
     return '<article class="card review"><div class="rv-head">' + stars(rv.stars) + '<span class="muted small">' + when(rv.date) + '</span></div>' +
-      '<p class="rv-body">' + esc(rv.body) + '</p><div class="rv-who">' + who(rv) + '</div>' +
+      '<p class="rv-body">' + esc(rv.body) + '</p><div class="rv-who">' + who(rv) + (rv.verified ? VERIFIED : '') + '</div>' +
       (rv.reply ? '<div class="rv-reply"><b>💸 Reply from FiQuo</b><p>' + esc(rv.reply) + '</p></div>' : '') + '</article>';
   }
   function summary(d) {
     if (!d || !d.count) return '<div class="card rv-summary empty"><div class="rv-big">☆☆☆☆☆</div><p>No reviews yet. Be the first to share what you think!</p></div>';
     return '<div class="card rv-summary"><div class="rv-avg"><b>' + d.avg + '</b>' + stars(Math.round(d.avg)) + '<span class="muted small">' + d.count + ' review' + (d.count === 1 ? '' : 's') + '</span></div>' +
       '<div class="rv-dist">' + [5, 4, 3, 2, 1].map(s => { const n = d.dist[s] || 0; return '<div class="rv-dist-row"><span>' + s + '★</span><div class="bar"><i style="width:' + (n / d.count * 100) + '%"></i></div><span class="muted small">' + n + '</span></div>'; }).join('') + '</div></div>';
+  }
+
+  // ---------- Endorsements: named people who agreed in writing to be quoted ----------
+  function safeLink(u) { return /^https:\/\/[^\s<>"]+$/.test(u || '') ? u : ''; }
+  function endorseCard(e) {
+    const link = safeLink(e.link);
+    return '<figure class="card endorse"><blockquote>' + esc(e.quote) + '</blockquote><figcaption><b>' + esc(e.name) + '</b><span>' + esc(e.title) + (e.org ? ', ' + esc(e.org) : '') + '</span>' +
+      '<span class="en-meta"><span class="rv-verified" title="FiQuo has written permission from this person to share their words and name.">✔ Verified endorsement</span>' +
+      (link ? '<a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">View profile ↗</a>' : '') + '</span></figcaption></figure>';
+  }
+  async function endorsements(el, section) {
+    if (!el || !MQ.cloud.enabled()) return;
+    try {
+      const list = await MQ.cloud.rpc('public_endorsements', {});
+      if (!list || !list.length || !el.isConnected) return;
+      el.innerHTML = list.map(endorseCard).join('');
+      if (section) section.hidden = false;
+    } catch (e) {}
   }
 
   // A short strip of the latest reviews for the story page.
@@ -71,11 +90,13 @@ window.MQ = window.MQ || {};
     const r = R();
     main.style.setProperty('--c', '#eab308');
     main.innerHTML = '<h1>⭐ Reviews</h1><p class="sub">What players, parents and teachers say about FiQuo.</p>' +
+      '<section id="rv-en-sec" hidden><h2 class="section">🏅 Endorsements</h2><div id="rv-en"></div><h2 class="section">⭐ Reviews</h2></section>' +
       '<div id="rv-summary"><div class="card"><p class="muted">' + (MQ.cloud.enabled() ? 'Loading reviews…' : 'Reviews are opening soon.') + '</p></div></div>' +
       '<div id="rv-mine"></div><div id="rv-list"></div><div id="rv-more"></div>';
     renderMine(main, !!(preset && r.myReview), preset);
     if (args[0] === 'write') setTimeout(() => { const f = $('#rv-mine .rv-form', main); if (f) { f.scrollIntoView({ block: 'start', behavior: 'smooth' }); const t = $('#rv-body', f); if (t) t.focus({ preventScroll: true }); } }, 60);
     if (!MQ.cloud.enabled()) { $('#rv-summary').innerHTML = summary(null); return; }
+    endorsements($('#rv-en', main), $('#rv-en-sec', main));
     let offset = 0;
     const load = async () => {
       try {
@@ -93,7 +114,7 @@ window.MQ = window.MQ || {};
     // A review that was waiting in the queue has been sent once it is no longer there.
     if (r.myReview && !r.queue.some(x => x.rpc === 'submit_review')) {
       MQ.cloud.rpc('my_review', { p_anon: r.anonId }).then(mine => {
-        if (mine) Object.assign(r.myReview, { status: mine.status, reply: mine.reply });
+        if (mine) Object.assign(r.myReview, { status: mine.status, reply: mine.reply, verified: !!mine.verified });
         else delete r.myReview; // removed on the server
         ST.save();
         if ($('#rv-mine') && !$('#rv-mine .rv-form')) renderMine(main);
@@ -106,7 +127,8 @@ window.MQ = window.MQ || {};
     if (mine && !editing) {
       const st = STATUS[mine.status] || STATUS.pending;
       el.innerHTML = '<div class="card rv-mine"><div class="kicker">Your review</div><div class="rv-head">' + stars(mine.stars) + '<span class="rv-status ' + mine.status + '">' + st[0] + ' ' + st[1] + '</span></div>' +
-        '<p class="rv-body">' + esc(mine.body) + '</p><p class="hint">' + st[2] + '</p>' +
+        '<p class="rv-body">' + esc(mine.body) + '</p>' + (mine.verified ? '<div class="rv-who">' + VERIFIED + '</div>' : '') + '<p class="hint">' + st[2] + '</p>' +
+        (!mine.verified && mine.status !== 'queued' && ST.get().profile ? '<p class="hint">Want a <b>✔ Verified learner</b> badge? <a class="link" href="#/check">Take the Money Check</a> with "Share my anonymous results" ticked. It shows people you really used FiQuo.</p>' : '') +
         (mine.reply ? '<div class="rv-reply"><b>💸 Reply from FiQuo</b><p>' + esc(mine.reply) + '</p></div>' : '') +
         '<div class="row gap"><button class="btn ghost sm" id="rv-edit">✏️ Edit</button><button class="btn ghost sm" id="rv-del">🗑️ Delete</button></div></div>';
       $('#rv-edit', main).onclick = () => renderMine(main, true);
@@ -197,13 +219,15 @@ window.MQ = window.MQ || {};
       main.innerHTML = '<h1>Manage reviews</h1><p class="sub">Reviews go live straight away. Hide anything with personal details, rude language or spam, and reply if you like.</p><div class="chips" id="ok-tabs"></div><div id="ok-list"><p class="muted">Loading…</p></div>' +
         '<button class="btn ghost block sm" id="ok-out">Forget the owner key on this device</button>';
       $('#ok-out').onclick = () => { delete S.owner.key; ST.save(); admin(main); };
-      let d;
-      try { d = await MQ.cloud.rpc('owner_reviews', { p_key: S.owner.key, p_status: tab }); }
+      let d, en;
+      try { [d, en] = await Promise.all([MQ.cloud.rpc('owner_reviews', { p_key: S.owner.key, p_status: tab === 'endorse' ? 'approved' : tab }), MQ.cloud.rpc('owner_endorsements', { p_key: S.owner.key }).catch(() => null)]); }
       catch (e) { $('#ok-list').innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; return; }
-      $('#ok-tabs').innerHTML = [['approved', '✅ Live'], ['rejected', '🙈 Hidden'], ['pending', '⏳ Older, not live']].filter(t => t[0] !== 'pending' || d.counts.pending || tab === 'pending').map(t => '<button class="chip ' + (t[0] === tab ? 'on' : '') + '" data-t="' + t[0] + '">' + t[1] + ' (' + d.counts[t[0]] + ')</button>').join('');
+      d.counts.endorse = en ? en.length : 0;
+      $('#ok-tabs').innerHTML = [['approved', '✅ Live'], ['rejected', '🙈 Hidden'], ['pending', '⏳ Older, not live'], ['endorse', '🏅 Endorsements']].filter(t => t[0] !== 'pending' || d.counts.pending || tab === 'pending').filter(t => t[0] !== 'endorse' || en).map(t => '<button class="chip ' + (t[0] === tab ? 'on' : '') + '" data-t="' + t[0] + '">' + t[1] + ' (' + d.counts[t[0]] + ')</button>').join('');
       $$('#ok-tabs .chip').forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
+      if (tab === 'endorse') return endorseAdmin($('#ok-list'), en || [], S.owner.key, draw);
       $('#ok-list').innerHTML = d.items.length ? d.items.map(rv => '<article class="card review" data-id="' + rv.id + '"><div class="rv-head">' + stars(rv.stars) + '<span class="muted small">' + when(rv.updated) + '</span></div>' +
-        '<p class="rv-body">' + esc(rv.body) + '</p><div class="rv-who">' + who(rv) + '</div>' +
+        '<p class="rv-body">' + esc(rv.body) + '</p><div class="rv-who">' + who(rv) + (rv.verified ? VERIFIED : '') + '</div>' +
         '<textarea class="input" rows="2" maxlength="400" placeholder="Optional public reply from FiQuo">' + esc(rv.reply || '') + '</textarea>' +
         '<div class="row gap">' + (rv.status !== 'approved' ? '<button class="btn primary sm" data-s="approved">✅ Show again</button>' : '') + (rv.status !== 'rejected' ? '<button class="btn danger sm" data-s="rejected">🙈 Hide</button>' : '') + '<button class="btn ghost sm" data-s="' + rv.status + '">💬 Save reply</button></div></article>').join('')
         : '<div class="card"><p class="muted">Nothing here.</p></div>';
@@ -219,5 +243,43 @@ window.MQ = window.MQ || {};
     draw();
   }
 
-  MQ.reviews = { homeWidget, teaser };
+  // Owner: add, edit and remove endorsements.
+  function endorseAdmin(el, list, key, redraw) {
+    const form = (e) => '<div class="card rv-form en-form" data-id="' + (e.id || '') + '"><h2>' + (e.id ? 'Edit endorsement' : 'Add an endorsement') + '</h2>' +
+      (e.id ? '' : '<p class="hint">Only add people who agreed <b>in writing</b> (email, letter or message) to have their name and words shown publicly. Keep that message: it is your proof.</p>') +
+      '<label class="label">Full name</label><input class="input" data-f="name" maxlength="80" placeholder="e.g. Ms Anita Rao" value="' + esc(e.name || '') + '">' +
+      '<label class="label">Title</label><input class="input" data-f="title" maxlength="100" placeholder="e.g. Economics teacher" value="' + esc(e.title || '') + '">' +
+      '<label class="label">Organisation (optional)</label><input class="input" data-f="org" maxlength="100" placeholder="e.g. Delhi Public School" value="' + esc(e.org || '') + '">' +
+      '<label class="label">Their words</label><textarea class="input" data-f="quote" rows="4" maxlength="800" placeholder="Paste exactly what they wrote">' + esc(e.quote || '') + '</textarea>' +
+      '<label class="label">Public link (optional)</label><input class="input" data-f="link" maxlength="300" placeholder="https://www.linkedin.com/in/... or their school or company page" value="' + esc(e.link || '') + '">' +
+      '<label class="label">How they gave permission (private, never shown)</label><input class="input" data-f="consent" maxlength="300" placeholder="e.g. Email to me, 3 Dec 2026" value="' + esc(e.consent || '') + '">' +
+      '<label class="label">Order (higher shows first)</label><input class="input" data-f="sort" type="number" min="-99" max="99" value="' + (e.sort || 0) + '">' +
+      '<div class="row gap">' + (e.id ? '<button class="btn ghost" data-act="cancel">Cancel</button>' : '') + '<button class="btn primary" data-act="save">' + (e.id ? 'Save changes' : 'Add endorsement') + '</button></div></div>';
+    const paint = (editId) => {
+      el.innerHTML = list.map(e => e.id === editId ? form(e) : '<div data-id="' + e.id + '">' + endorseCard(e) + '<p class="hint">🔒 Permission: ' + esc(e.consent) + '</p><div class="row gap"><button class="btn ghost sm" data-act="edit">✏️ Edit</button><button class="btn danger sm" data-act="remove">🗑️ Remove</button></div></div>').join('') +
+        (editId ? '' : form({}));
+      $$('[data-act]', el).forEach(b => b.onclick = async () => {
+        const box = b.closest('[data-id]'), id = +box.dataset.id || null, act = b.dataset.act;
+        if (act === 'edit') return paint(id);
+        if (act === 'cancel') return paint();
+        if (act === 'remove') {
+          if (!confirm('Remove this endorsement from FiQuo?')) return;
+          try { await MQ.cloud.rpc('delete_endorsement', { p_key: key, p_id: id }); toast('Endorsement removed'); redraw(); } catch (e) { toast(e.message, 'bad'); }
+          return;
+        }
+        const v = {}; $$('[data-f]', box).forEach(i => v[i.dataset.f] = i.value.trim());
+        if (v.name.length < 2 || v.title.length < 2) return toast('Add their full name and title', 'bad');
+        if (v.quote.length < 10) return toast('Add what they said (at least 10 characters)', 'bad');
+        if (v.link && !safeLink(v.link)) return toast('The link must start with https://', 'bad');
+        if (v.consent.length < 3) return toast('Write down how they gave permission', 'bad');
+        try {
+          await MQ.cloud.rpc('save_endorsement', { p_key: key, p_id: id, p_name: v.name, p_title: v.title, p_org: v.org, p_quote: v.quote, p_link: v.link, p_consent: v.consent, p_sort: Math.max(-99, Math.min(99, parseInt(v.sort, 10) || 0)) });
+          toast(id ? 'Endorsement saved' : 'Endorsement added. It is live now.', 'good'); redraw();
+        } catch (e) { toast(e.message, 'bad'); }
+      });
+    };
+    paint();
+  }
+
+  MQ.reviews = { homeWidget, teaser, endorsements };
 })(window.MQ);

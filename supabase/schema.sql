@@ -11,6 +11,8 @@
 --  * Survey quotes are never shown publicly until you set approved = true in the Table Editor.
 --  * Reviews go public straight away. Links, emails, phone numbers and common swear words are
 --    refused, and you can hide any review afterwards on the app's #/reviews/admin page.
+--  * A review gets a "Verified learner" badge when the same device also sent a Money Check or a
+--    unit test result. Endorsements (named people, e.g. teachers) can only be added with the owner key.
 
 -- ---------- Tables ----------
 create table if not exists public.money_checks (
@@ -333,6 +335,15 @@ begin
 end;
 $$;
 
+-- True when this device also sent a Money Check or a unit test result: a sign the reviewer really used FiQuo.
+create or replace function public.is_learner(p_anon uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$ select exists (select 1 from money_checks where anon_id = p_anon) or exists (select 1 from test_results where anon_id = p_anon); $$;
+
 -- A device can see the status of its own review (its anon_id is a secret only it knows).
 create or replace function public.my_review(p_anon uuid)
 returns jsonb
@@ -341,7 +352,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select jsonb_build_object('stars', stars, 'body', body, 'name', display_name, 'role', role, 'status', status, 'reply', owner_reply, 'date', created_at)
+  select jsonb_build_object('stars', stars, 'body', body, 'name', display_name, 'role', role, 'status', status, 'reply', owner_reply, 'date', created_at, 'verified', is_learner(p_anon))
   from reviews where anon_id = p_anon;
 $$;
 
@@ -373,7 +384,7 @@ as $$
     'avg', (select round(avg(stars), 1) from reviews where status = 'approved'),
     'dist', (select jsonb_build_object('1', count(*) filter (where stars = 1), '2', count(*) filter (where stars = 2), '3', count(*) filter (where stars = 3), '4', count(*) filter (where stars = 4), '5', count(*) filter (where stars = 5)) from reviews where status = 'approved'),
     'items', (select coalesce(jsonb_agg(r), '[]'::jsonb) from (
-      select id, stars, body, display_name as name, role, country, created_at as date, owner_reply as reply
+      select id, stars, body, display_name as name, role, country, created_at as date, owner_reply as reply, is_learner(anon_id) as verified
       from reviews where status = 'approved'
       order by created_at desc
       limit least(greatest(coalesce(p_limit, 20), 1), 50) offset greatest(coalesce(p_offset, 0), 0)) r)
@@ -417,7 +428,7 @@ begin
   return jsonb_build_object(
     'counts', (select jsonb_build_object('pending', count(*) filter (where status = 'pending'), 'approved', count(*) filter (where status = 'approved'), 'rejected', count(*) filter (where status = 'rejected')) from reviews),
     'items', (select coalesce(jsonb_agg(r), '[]'::jsonb) from (
-      select id, stars, body, display_name as name, role, country, status, owner_reply as reply, created_at as date, updated_at as updated
+      select id, stars, body, display_name as name, role, country, status, owner_reply as reply, created_at as date, updated_at as updated, is_learner(anon_id) as verified
       from reviews where status = coalesce(p_status, 'pending') order by updated_at desc limit 200) r)
   );
 end;
@@ -441,9 +452,97 @@ end;
 $$;
 
 revoke all on function public.review_words_ok(text) from public, anon, authenticated;
-revoke all on function public.review_text_ok(text), public.create_owner_key(), public.is_owner(text) from public, anon, authenticated;
+revoke all on function public.review_text_ok(text), public.create_owner_key(), public.is_owner(text), public.is_learner(uuid) from public, anon, authenticated;
 revoke all on function public.submit_review(uuid, int, text, text, text, text), public.my_review(uuid), public.delete_review(uuid), public.public_reviews(int, int), public.owner_reviews(text, text), public.moderate_review(text, bigint, text, text) from public;
 grant execute on function public.submit_review(uuid, int, text, text, text, text), public.my_review(uuid), public.delete_review(uuid), public.public_reviews(int, int), public.owner_reviews(text, text), public.moderate_review(text, bigint, text, text) to anon, authenticated;
+
+-- ---------- Endorsements ----------
+-- Named people (teachers, professionals) who agreed in writing to be quoted. Only the owner key can
+-- add, edit or remove them. consent_note is private: write down how and when they said yes
+-- (e.g. "Email from Ms Rao, 3 Dec 2026") and keep that email.
+create table if not exists public.endorsements (
+  id bigint generated always as identity primary key,
+  full_name text not null check (char_length(full_name) between 2 and 80),
+  title text not null check (char_length(title) between 2 and 100),
+  org text check (char_length(org) <= 100),
+  quote text not null check (char_length(quote) between 10 and 800),
+  link text check (link is null or (link ~ '^https://[^[:space:]<>"]+$' and char_length(link) <= 300)),
+  consent_note text not null check (char_length(consent_note) between 3 and 300),
+  sort smallint not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.endorsements enable row level security;
+revoke all on public.endorsements from anon, authenticated;
+
+create or replace function public.public_endorsements()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', full_name, 'title', title, 'org', org, 'quote', quote, 'link', link, 'date', created_at) order by sort desc, created_at), '[]'::jsonb)
+  from endorsements;
+$$;
+
+create or replace function public.owner_endorsements(p_key text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not is_owner(p_key) then raise exception 'Wrong owner key'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', full_name, 'title', title, 'org', org, 'quote', quote, 'link', link, 'consent', consent_note, 'sort', sort, 'date', created_at) order by sort desc, created_at), '[]'::jsonb) from endorsements);
+end;
+$$;
+
+-- p_id null adds a new endorsement; otherwise it edits that one.
+create or replace function public.save_endorsement(p_key text, p_id bigint, p_name text, p_title text, p_org text, p_quote text, p_link text, p_consent text, p_sort int)
+returns bigint
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare v_id bigint; v_link text := nullif(trim(coalesce(p_link, '')), '');
+begin
+  if not is_owner(p_key) then raise exception 'Wrong owner key'; end if;
+  if v_link is not null and v_link !~ '^https://[^[:space:]<>"]+$' then raise exception 'The link must start with https://'; end if;
+  if char_length(trim(coalesce(p_consent, ''))) < 3 then raise exception 'Write down how they gave permission (e.g. "Email, 3 Dec 2026")'; end if;
+  if p_id is null then
+    insert into endorsements (full_name, title, org, quote, link, consent_note, sort)
+    values (trim(p_name), trim(p_title), nullif(trim(coalesce(p_org, '')), ''), trim(p_quote), v_link, trim(p_consent), coalesce(p_sort, 0))
+    returning id into v_id;
+  else
+    update endorsements set full_name = trim(p_name), title = trim(p_title), org = nullif(trim(coalesce(p_org, '')), ''), quote = trim(p_quote),
+      link = v_link, consent_note = trim(p_consent), sort = coalesce(p_sort, 0)
+    where id = p_id returning id into v_id;
+    if v_id is null then raise exception 'Endorsement not found'; end if;
+  end if;
+  return v_id;
+end;
+$$;
+
+create or replace function public.delete_endorsement(p_key text, p_id bigint)
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = public
+as $$
+declare k integer;
+begin
+  if not is_owner(p_key) then raise exception 'Wrong owner key'; end if;
+  delete from endorsements where id = p_id;
+  get diagnostics k = row_count;
+  return k;
+end;
+$$;
+
+revoke all on function public.public_endorsements(), public.owner_endorsements(text), public.save_endorsement(text, bigint, text, text, text, text, text, text, int), public.delete_endorsement(text, bigint) from public;
+grant execute on function public.public_endorsements(), public.owner_endorsements(text), public.save_endorsement(text, bigint, text, text, text, text, text, text, int), public.delete_endorsement(text, bigint) to anon, authenticated;
 
 -- Reviews now publish straight away, so any still waiting from before go live.
 update public.reviews set status = 'approved' where status = 'pending';

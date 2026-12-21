@@ -66,7 +66,7 @@ Three extra units on Standard and Advanced: **Investing Deep Dive** (index vs ac
 - **Feedback survey:** two agree/disagree questions, a 0–10 "would you recommend", a favourite feature and an optional comment.
 - **Teacher dashboard** (`#/teacher`): free class codes and join links; anonymous class averages only, hidden until 3+ students have results.
 - **Our story** page (`#/about`): why FiQuo exists, how it was built from feedback, how impact is measured, and live impact numbers.
-- **⭐ Reviews** (`#/reviews`): star ratings and short reviews from players, parents and teachers, shown with an average and star breakdown. Reviews go live straight away from a rating card on Home; links, emails, phone numbers and swear words are refused, the owner can hide reviews on `#/reviews/admin`, and writers can edit or delete theirs.
+- **⭐ Reviews** (`#/reviews`): star ratings and short reviews from players, parents and teachers, shown with an average and star breakdown. Reviews go live straight away from a rating card on Home; links, emails, phone numbers and swear words are refused, the owner can hide reviews on `#/reviews/admin`, and writers can edit or delete theirs. Reviews from people who also took a Money Check or unit test get a **✔ Verified learner** badge, and **🏅 Endorsements** from named teachers and professionals (added only by the owner, with written permission) appear at the top of the reviews and story pages.
 - **Research backend:** a free Supabase project with opt-in, anonymous data (no names or emails) and a "delete my data" button. Setup: [docs/BACKEND.md](docs/BACKEND.md).
 
 ### 🗺️ Weekly quests & 🫙 real savings jar

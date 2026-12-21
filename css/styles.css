@@ -721,3 +721,16 @@ a.link { color: var(--accent2); font-weight: 800; }
 .rv-pick-home:hover .rv-star { color: var(--gold); }
 .rv-pick-home .rv-star:hover ~ .rv-star { color: color-mix(in srgb, var(--gold) 40%, var(--line)); }
 .rv-home-links { margin-top: 10px; flex-wrap: wrap; justify-content: flex-start; }
+/* Verified badges and endorsements */
+.rv-verified { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #15803d; background: color-mix(in srgb, #22c55e 15%, transparent); white-space: nowrap; }
+.endorse { margin: 0 0 12px; border-left: 4px solid var(--gold); }
+.endorse blockquote { margin: 0 0 10px; font-size: 16px; line-height: 1.55; }
+.endorse blockquote::before { content: '\201C'; }
+.endorse blockquote::after { content: '\201D'; }
+.endorse figcaption { display: flex; flex-direction: column; gap: 2px; }
+.endorse figcaption > span { color: var(--muted); font-size: 14px; }
+.endorse .en-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
+.endorse .en-meta .rv-verified { margin-left: 0; }
+.endorse .en-meta a { font-size: 13px; font-weight: 700; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .rv-verified { color: #4ade80; } }
+:root[data-theme="dark"] .rv-verified { color: #4ade80; }
