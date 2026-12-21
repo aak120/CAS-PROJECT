@@ -64,7 +64,7 @@ window.MQ = window.MQ || {};
 
   // ---------- Header & tabs ----------
   function renderHeader() {
-    if (!S.profile) { $('#topbar').innerHTML = '<a href="#/about" class="brand">💸 FiQuo</a><a class="btn sm primary" href="#/home">Start learning</a>'; return; }
+    if (!S.profile) { $('#topbar').innerHTML = '<a href="#/about" class="brand">💸 FiQuo</a><span class="row gap"><a class="btn sm ghost" href="#/reviews">⭐ Reviews</a><a class="btn sm primary" href="#/home">Start learning</a></span>'; return; }
     const st = ST.streakNow(), lv = ST.levelInfo(S.xp);
     $('#topbar').innerHTML =
       '<div class="me"><a href="#/profile" aria-label="Profile"><span class="avatar sm">' + esc(S.profile.avatar) + '</span></a><a href="#/how" class="lvl" title="How XP and levels work">Lv ' + lv.level + ' <span class="lvl-q">?</span></a>' + (MQ.difficulty().id !== 'normal' ? '<span class="lvl diff-pill" title="' + MQ.difficulty().name + ' difficulty">' + MQ.difficulty().e + '</span>' : '') + '</div>' +
@@ -145,6 +145,7 @@ window.MQ = window.MQ || {};
       '<div class="week">' + days.join('') + '</div></div></div>' +
       (next ? '<a class="card continue" href="#/lesson/' + next.id + '" style="--c:' + unitOf(next).color + '"><div class="emoji-tile">' + next.emoji + '</div><div><div class="kicker">' + (ST.countDone(S) ? 'Continue learning' : 'Start here') + ' · ' + esc(unitOf(next).title) + '</div><h3>' + esc(next.title) + '</h3></div><span class="go">▶</span></a>'
         : '<div class="card"><h3>🏆 All lessons complete!</h3><p class="muted">Replay lessons for practice, or try the simulations.</p></div>') +
+      '<div id="rv-home"></div>' +
       '<a class="card league-mini" href="#/ranks"><span class="tier-badge" style="--tc:' + tier.color + '">' + tier.e + '</span><div><div class="kicker">' + tier.name + ' League</div><h3>You are #' + rank + ' this week</h3></div><span class="go">›</span></a></div><div class="col"><div id="challenge"></div><div id="extras"></div></div></div>' +
       '<h2 class="section">Simulate & play</h2><div class="grid2">' +
       tile('#/sim/life', '🏙️', 'Life Simulator', 'A year of teen money life') +
@@ -157,12 +158,13 @@ window.MQ = window.MQ || {};
       '<div class="bar"><i style="width:' + (lv.pct * 100).toFixed(1) + '%"></i></div><div class="row"><span class="muted small">' + (lv.need - lv.into) + ' XP to level ' + (lv.level + 1) + '</span><a class="small link" href="#/how">How do XP and levels work? ›</a></div></div></div></div>';
     renderChallenge($('#challenge', main));
     MQ.extras.mount($('#extras', main));
+    if (MQ.reviews) MQ.reviews.homeWidget($('#rv-home', main));
 
     if (S.league.result && !S.league.result.seen) showLeagueResult();
   });
 
   function homeNudges() {
-    let out = (MQ.impact ? MQ.impact.homeCard() : '') || (MQ.reviews ? MQ.reviews.homeCard() : '');
+    let out = MQ.impact ? MQ.impact.homeCard() : '';
     if (!S.personality) out += '<a class="card nudge" href="#/personality" style="--c:#8b5cf6"><span class="emoji-tile">🧩</span><div><div class="kicker">2-minute quiz</div><h3>Discover your money personality</h3><p class="muted small">Simulations adapt to how you handle money.</p></div><span class="go">›</span></a>';
     const w = MQ.adaptive.weakest();
     if (w) out += '<a class="card nudge" href="#/practice/' + w.cat.id + '" style="--c:#ef4444"><span class="emoji-tile">' + w.cat.e + '</span><div><div class="kicker">Personal coach · ' + Math.round(w.score * 100) + '%</div><h3>You seem to be struggling with ' + esc(w.cat.concept) + '.</h3><p class="muted small">Want a 3-minute challenge? Easier questions first, with explanations.</p></div><span class="go">›</span></a>';

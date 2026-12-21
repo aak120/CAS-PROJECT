@@ -9,8 +9,8 @@
 --  * Class averages are hidden until at least 3 students have results (so no one can be singled out).
 --  * forget_me() lets a device delete everything it ever sent.
 --  * Survey quotes are never shown publicly until you set approved = true in the Table Editor.
---  * Reviews are public, but only after you approve them (on the app's #/reviews/admin page,
---    or in the Table Editor). Links, emails and phone numbers are refused.
+--  * Reviews go public straight away. Links, emails, phone numbers and common swear words are
+--    refused, and you can hide any review afterwards on the app's #/reviews/admin page.
 
 -- ---------- Tables ----------
 create table if not exists public.money_checks (
@@ -288,7 +288,18 @@ as $$
   select p is null or not (p ~* '(https?://|www\.|\m[a-z0-9-]+\.(com|net|org|in|io|co|xyz|ru|info|app)\M|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|\+?[0-9][0-9 ()-]{8,}[0-9])');
 $$;
 
--- One review per device. Sending again edits it, and an edited review waits for approval again.
+-- Common English and Hindi swear words and slurs (kept short to avoid blocking normal words).
+-- The same list is in js/reviews.js so people see the message before sending.
+create or replace function public.review_words_ok(p text)
+returns boolean
+language sql
+immutable
+as $$
+  select p is null or not (p ~* '\m(f+u+c+k\w*|motherf\w*|shit(s|ty|head\w*)?|bitch\w*|bastard\w*|assholes?|dickheads?|cunts?|sluts?|whores?|nigg(a|er)s?|fagg?ots?|retard(ed|s)?|chutiy\w*|madarchod\w*|bh?enchod\w*|behenchod\w*|bhosd\w*|gandu\w*)\M');
+$$;
+
+-- One review per device, published straight away. Sending again edits it.
+-- A review the owner has hidden stays hidden when edited.
 create or replace function public.submit_review(p_anon uuid, p_stars int, p_body text, p_name text, p_role text, p_country text)
 returns text
 language plpgsql
@@ -299,6 +310,7 @@ as $$
 declare
   v_name text := nullif(trim(coalesce(p_name, '')), '');
   v_body text := trim(coalesce(p_body, ''));
+  v_status text;
 begin
   if p_anon is null then raise exception 'Missing device ID'; end if;
   if p_stars is null or p_stars < 1 or p_stars > 5 then raise exception 'Pick 1 to 5 stars'; end if;
@@ -307,12 +319,17 @@ begin
   if not review_text_ok(v_body) or not review_text_ok(v_name) then
     raise exception 'Please remove links, email addresses and phone numbers';
   end if;
-  insert into reviews (anon_id, stars, body, display_name, role, country)
-  values (p_anon, p_stars, v_body, v_name, coalesce(p_role, 'student'), left(p_country, 2))
+  if not review_words_ok(v_body) or not review_words_ok(v_name) then
+    raise exception 'Please keep it friendly: no swear words';
+  end if;
+  insert into reviews (anon_id, stars, body, display_name, role, country, status)
+  values (p_anon, p_stars, v_body, v_name, coalesce(p_role, 'student'), left(p_country, 2), 'approved')
   on conflict (anon_id) do update
     set stars = excluded.stars, body = excluded.body, display_name = excluded.display_name,
-        role = excluded.role, country = excluded.country, status = 'pending', owner_reply = null, updated_at = now();
-  return 'pending';
+        role = excluded.role, country = excluded.country, owner_reply = null, updated_at = now(),
+        status = case when reviews.status = 'rejected' then 'rejected' else 'approved' end
+  returning status into v_status;
+  return v_status;
 end;
 $$;
 
@@ -423,6 +440,10 @@ begin
 end;
 $$;
 
+revoke all on function public.review_words_ok(text) from public, anon, authenticated;
 revoke all on function public.review_text_ok(text), public.create_owner_key(), public.is_owner(text) from public, anon, authenticated;
 revoke all on function public.submit_review(uuid, int, text, text, text, text), public.my_review(uuid), public.delete_review(uuid), public.public_reviews(int, int), public.owner_reviews(text, text), public.moderate_review(text, bigint, text, text) from public;
 grant execute on function public.submit_review(uuid, int, text, text, text, text), public.my_review(uuid), public.delete_review(uuid), public.public_reviews(int, int), public.owner_reviews(text, text), public.moderate_review(text, bigint, text, text) to anon, authenticated;
+
+-- Reviews now publish straight away, so any still waiting from before go live.
+update public.reviews set status = 'approved' where status = 'pending';
